@@ -906,14 +906,33 @@ end
 
 local replayClock = { state = replaytimeCore.new(), pos = nil }
 
+---How much replay time this frame, in seconds.
+---
+---sim.dt is the replay's own step: zero while paused, scaled by slow motion and
+---fast forward together with everything else the sim does. uiState.dt is wall
+---time, and CSP documents it as "not affected by pausing or replay speed
+---modifier" -- which is exactly the pair that makes a replay a replay. Scaling
+---the wall delta by the rate therefore is not the replay's clock: the fraction
+---saturates at the one-frame clamp in core/replaytime, and the app reads the
+---NEXT whole frame until that frame arrives. Confirmed in the log: 986 samples
+---of a running replay, every one of them exactly frame + 1.000.
+---
+---Driving the replay is the one case where the app's own cursor decides.
+local function replayDelta(rt)
+  if replayDriveOn then
+    return (type(rt) == 'number' and rt or 0) * (sim.replayPlaybackRate or 1)
+  end
+  local d = sim.dt
+  return (type(d) == 'number' and d > 0) and d or 0
+end
+
 local function updateReplayPos(rt)
   if not sim.isReplayActive then
     replayClock.pos = nil
     return
   end
-  local replayDt = playing.paused and 0 or rt * (sim.replayPlaybackRate or 1)
   replayClock.pos = replaytimeCore.update(replayClock.state,
-    sim.replayCurrentFrame, sim.replayFrameMs, replayDt)
+    sim.replayCurrentFrame, sim.replayFrameMs, replayDelta(rt))
 end
 
 --------------------------------------------------------------------------------
@@ -1104,10 +1123,8 @@ end
 ---One frame: a sample per second of replay time, none while paused.
 function recording.frame(rt)
   if recording.kind == nil then return end
-  local replayDt = 0
-  if sim.isReplayActive and not playing.paused then
-    replayDt = rt * (sim.replayPlaybackRate or 1)
-  end
+  -- The replay's own clock decides, not the UI's wall delta: see replayDelta.
+  local replayDt = sim.isReplayActive and replayDelta(rt) or 0
   local sample = recording.sample()
   if sample == nil then return end
   if recorderCore.feed(recording.state, recording.spline, sample, replayDt) then

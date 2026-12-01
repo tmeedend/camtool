@@ -108,6 +108,74 @@ end)
 
 local fakes = require('tests/fakes/csp')
 
+test('the clock runs on replay time, not on the UI wall delta', function()
+  -- The UI's dt is documented as not affected by pausing or the replay speed
+  -- modifier, so it is not a replay clock: feeding it here saturates the
+  -- fraction and the app reads the next whole frame forever. Asserted through
+  -- the camera, which is the only place the fraction shows.
+  local d = { version = 2, interpolation_mode = 'fixed', pos = {}, time = { {
+    camera_in = 0, camera_pit = false,
+    tracking_strength_heading = 0, tracking_strength_pitch = 0,
+    keyframes = {
+      { keyframe = 100, interpolation = { loc_x = 0, loc_y = 0, loc_z = 5 } },
+      { keyframe = 102, interpolation = { loc_x = 2, loc_y = 0, loc_z = 5 } },
+    } } } }
+  local opts = { clicks = {}, cameraFile = d, splinePosition = 0.9 }
+  local handle = fakes.install(opts)
+  require('ui/atr').cancelEditing()
+  require('ui/band').reset()
+  assert(loadfile('CamTool3.lua'))()
+  local function click(label)
+    opts.clicks[label] = true
+    pcall(_G.script.windowAtr, 0.016)
+    opts.clicks[label] = nil
+  end
+  pcall(_G.script.windowAtr, 0.016)
+  click(' time ###modeTime')
+  click('Take camera###hold')
+
+  handle.sim.replayFrameMs = 30
+  handle.sim.replayCurrentFrame = 100
+  -- A wall delta three times the replay's own step: the old source.
+  handle.ui.dt = 0.05
+  handle.sim.dt = 0.01
+  handle.tick(0.05)
+  handle.tick(0.05)
+
+  local x = handle.transform.position.x
+  eq(x ~= nil and x < 1, true,
+    'a third of a frame in, not pinned to the next whole frame')
+  handle.restoreIo()
+end)
+
+test('a paused replay holds the clock, however the UI counts', function()
+  local d = doc()
+  d.version = 2
+  for _, c in ipairs(d.time) do c.camera_pit = false end
+  local opts = { clicks = {}, cameraFile = d, splinePosition = 0.9 }
+  local handle = fakes.install(opts)
+  require('ui/atr').cancelEditing()
+  require('ui/band').reset()
+  assert(loadfile('CamTool3.lua'))()
+  local function click(label)
+    opts.clicks[label] = true
+    pcall(_G.script.windowAtr, 0.016)
+    opts.clicks[label] = nil
+  end
+  pcall(_G.script.windowAtr, 0.016)
+  click(' time ###modeTime')
+  click('Take camera###hold')
+
+  handle.sim.replayFrameMs = 50
+  handle.sim.replayCurrentFrame = 250
+  handle.sim.dt = 0
+  handle.tick(0.016)
+  local resting = handle.transform.position.x
+  handle.tick(0.016)
+  eq(handle.transform.position.x, resting, 'the same position twice')
+  handle.restoreIo()
+end)
+
 test('the app plays the time list on the replay frame', function()
   local d = doc()
   d.version = 2
