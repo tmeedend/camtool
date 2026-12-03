@@ -286,6 +286,16 @@ local function focusedTrackPosition()
   if index == nil or index < 0 then return nil end
   local car = ac.getCar(index)
   if car == nil then return nil end
+  -- Read it off the car as drawn. In a replay splinePosition moves once per
+  -- replay frame while the car on screen is interpolated between frames, so
+  -- keyframes read at splinePosition step behind the car: the stutter. The
+  -- drawn position projected onto the track line moves with the car.
+  if sim.isReplayActive and ac.worldCoordinateToTrackProgress ~= nil and car.position ~= nil then
+    local ok, progress = pcall(ac.worldCoordinateToTrackProgress, car.position)
+    if ok and type(progress) == 'number' and progress >= 0 and progress <= 1 then
+      return progress
+    end
+  end
   return car.splinePosition
 end
 
